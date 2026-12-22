@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://lucy-travel-smart.onrender.com/sitemap.xml
+Sitemap: https://newone225.github.io/lucy-travel-smart-site/sitemap.xml
