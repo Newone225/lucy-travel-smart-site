@@ -1,0 +1,53 @@
+name: Extract site zip
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract zip and fix GitHub Pages paths
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib, shutil, re
+          z = pathlib.Path('lucy-travel-smart-site.zip')
+          with zipfile.ZipFile(z) as a:
+              a.extractall('__extract__')
+          root = pathlib.Path('__extract__')
+          src = root / 'lucy-travel-smart-site' if (root / 'lucy-travel-smart-site' / 'index.html').exists() else root
+          for p in src.rglob('*'):
+              if p.is_file() and '__MACOSX' not in p.parts:
+                  d = pathlib.Path(p.relative_to(src))
+                  d.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(p, d)
+          shutil.rmtree(root)
+          z.unlink()
+          base = '/lucy-travel-smart-site'
+          old = 'https://lucy-travel-smart.onrender.com'
+          new = 'https://newone225.github.io' + base
+          for p in pathlib.Path('.').rglob('*'):
+              if '.git' in p.parts or '.github' in p.parts or p.suffix.lower() not in ('.html','.css','.js','.xml','.txt','.md','.json'):
+                  continue
+              s = p.read_text(encoding='utf-8', errors='ignore')
+              t = s.replace(old + '/', new + '/').replace(old, new)
+              t = re.sub(r'((?:href|src|action|srcset|poster|data-src)\s*=\s*["\'])/(?!/|lucy-travel-smart-site/)', r'\1' + base + '/', t)
+              t = re.sub(r'url\(\s*(["\']?)/(?!/|lucy-travel-smart-site/)', r'url(\1' + base + '/', t)
+              t = re.sub(r'(["\'`])/(assets|articles|product|about|faq|contact|favicon|apple-touch-icon|sitemap|robots)(?=[/"\'`?#])', r'\1' + base + r'/\2', t)
+              if t != s:
+                  p.write_text(t, encoding='utf-8')
+                  print('updated', p)
+          pathlib.Path('.github/workflows/extract.yml').unlink(missing_ok=True)
+          for p in pathlib.Path('.').rglob('*'):
+              if '.git' in p.parts or p.suffix.lower() not in ('.html','.css','.js','.xml','.txt','.md','.json'):
+                  continue
+              s = p.read_text(encoding='utf-8', errors='ignore')
+              for bad in ('19.99', 'budget-travel-planner-0jep.onrender.com/app'):
+                  if bad in s:
+                      print('WARNING still present', bad, p)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m 'Publish Lucy full website: menu About FAQ Contact, 24.99, no app link'
+          git push
