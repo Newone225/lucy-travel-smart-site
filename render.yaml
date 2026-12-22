@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: lucy-travel-smart
+    env: static
+    buildCommand: echo static
+    staticPublishPath: .
