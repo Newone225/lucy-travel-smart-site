@@ -1,0 +1,57 @@
+name: Extract uploaded site zip
+on:
+  push:
+    branches: [main]
+    paths: ["*.zip"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract zip preserving relative paths and publish to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ "${#zips[@]}" -eq 0 ]; then echo "No zip file found"; exit 1; fi
+          rm -rf /tmp/site-extract
+          mkdir -p /tmp/site-extract
+          for z in "${zips[@]}"; do unzip -q -o "$z" -d /tmp/site-extract; done
+          src=/tmp/site-extract
+          rm -rf "$src/__MACOSX"
+          if [ ! -f "$src/index.html" ]; then
+            mapfile -t tops < <(find "$src" -mindepth 1 -maxdepth 1 -type d)
+            files=$(find "$src" -mindepth 1 -maxdepth 1 -type f | wc -l)
+            if [ "${#tops[@]}" -eq 1 ] && [ "$files" -eq 0 ] && [ -f "${tops[0]}/index.html" ]; then src="${tops[0]}"; fi
+          fi
+          test -f "$src/index.html"
+          rsync -a --delete --exclude '.git/' --exclude '.github/' --exclude '*.zip' --exclude 'google5314bcece9a21572.html' --exclude 'BingSiteAuth.xml' "$src"/ ./
+          rm -f -- *.zip
+          python3 - <<'PY'
+          import pathlib, re
+          base='/lucy-travel-smart-site'
+          for p in pathlib.Path('.').rglob('*'):
+              if '.git' in p.parts or '.github' in p.parts or p.suffix.lower() not in {'.html','.css','.js','.xml','.txt'}:
+                  continue
+              try:
+                  s=p.read_text(encoding='utf-8')
+              except Exception:
+                  continue
+              orig=s
+              s=re.sub(r'((?:href|src|action|poster)\s*=\s*["\'])/(?!lucy-travel-smart-site/)(?![/"\'])', r'\1'+base+'/', s)
+              s=re.sub(r'(url\(\s*["\']?)/(?!lucy-travel-smart-site/)', r'\1'+base+'/', s)
+              if s!=orig:
+                  p.write_text(s,encoding='utf-8')
+                  print('base-path fixed',p)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update site from uploaded zip"
+          git push
